@@ -19,6 +19,15 @@ after(async () => {
     await new Promise((resolve) => server.close(resolve));
 });
 
+test('console HTML defaults to English and includes Chinese i18n toggle', async () => {
+    const res = await fetch(`${baseUrl}/`);
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.ok(html.includes('<h1 id="title">Entra ID BYOT Mock SMS Console</h1>'));
+    assert.ok(html.includes('Entra ID BYOT Mock 短信接收台'));
+    assert.ok(html.includes('id="langToggle"'));
+});
+
 test('health endpoint responds without auth', async () => {
     const res = await fetch(`${baseUrl}/health`);
     assert.equal(res.status, 200);

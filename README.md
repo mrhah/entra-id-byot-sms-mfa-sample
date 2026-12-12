@@ -1,72 +1,77 @@
-# Microsoft Entra ID BYOT (Bring Your Own Telephony) SMS MFA + Mock 短信网关
+# Microsoft Entra ID BYOT (Bring Your Own Telephony) SMS MFA + Mock SMS Provider
 
-本项目提供一套完整、可端到端验证的 **Microsoft Entra ID BYOT（自带短信/语音供应商）** 实现，包含：
+> 🌐 **English** | [简体中文](./README.zh-CN.md)
 
-1. **Mock 短信供应商 API（[`mock-sms-api/`](./mock-sms-api/)）**：零外部依赖的 Node.js 服务，内置 API Key 鉴权、实时中文 OTP 查看网页控制台，以及异常场景模拟（风控拦截 `422`、限流 `429`）。
-2. **BYOT `SendOtp` 端点服务（[`byot-epp-server/`](./byot-epp-server/)）**：完整实现微软 Entra ID BYOT 契约（Entra JWKS RS256 验签、`Epp.Invoke` 角色与第一方调用方校验、Audience Binding 校验、`RSA-OAEP-256` + `A256GCM` JWE 解密、Evaluation/Live 双模式），部署在 **Azure Container Apps Consumption**（免 Storage/KeyVault 公网依赖、极低成本）。
-3. **一键部署与隔离脚本（[`scripts/`](./scripts/)）**：在单一独立资源组内完成 Container Apps 部署、RSA-2048 加密证书签发、Entra 应用注册与第一方服务主体授权，以及独立测试用户/安全组创建。
+A complete, end-to-end verified **Microsoft Entra ID BYOT (Bring Your Own Telephony)** implementation for SMS/Voice MFA testing, including:
+
+1. **Mock SMS Provider API ([`mock-sms-api/`](./mock-sms-api/))**: Zero-dependency Node.js service with constant-time API key authentication, a live OTP Web Console (English default with one-click `EN / 中文` toggle), and built-in failure simulation (`BLOCKED` → `422`, throttling → `429`).
+2. **BYOT `SendOtp` Endpoint ([`byot-epp-server/`](./byot-epp-server/))**: Implements the full Microsoft Entra ID BYOT contract — Entra JWKS `RS256` verification, `Epp.Invoke` role & Microsoft first-party caller validation, Audience Binding validation, `RSA-OAEP-256` + `A256GCM` compact JWE decryption, and Evaluation/Live modes — hosted on **Azure Container Apps Consumption** (no public Storage or Key Vault dependency, minimal cost).
+3. **One-Command Deployment & Test Isolation Scripts ([`scripts/`](./scripts/))**: Deploys everything into a single dedicated Resource Group, generates the RSA-2048 encryption certificate, configures the Entra App Registration & first-party permissions, and provisions an isolated test user + security group.
 
 ---
 
-## 目录结构
+## Project Structure
 
 ```text
 entra-byot-sms-mock/
-├── README.md                          # 项目总览与快速开始
+├── README.md                          # Overview & Quick Start (English)
+├── README.zh-CN.md                    # Overview & Quick Start (简体中文)
 ├── docs/
-│   ├── ARCHITECTURE.md                # 详细架构说明、安全模型与协议契约
-│   └── SETUP-GUIDE.md                 # 详细配置部署手册、Graph API 配置与常见坑排查
+│   ├── ARCHITECTURE.md                # Architecture, security model & protocol contract (English)
+│   ├── ARCHITECTURE.zh-CN.md          # Architecture (简体中文)
+│   ├── SETUP-GUIDE.md                 # End-to-end setup, Graph API & troubleshooting (English)
+│   └── SETUP-GUIDE.zh-CN.md           # Setup Guide (简体中文)
 ├── mock-sms-api/
 │   ├── package.json
-│   ├── server.js                      # Mock 短信/语音 API + Web 控制台
-│   └── test/server.test.js            # Mock API 单元测试
+│   ├── server.js                      # Mock SMS/Voice API + bilingual Web Console
+│   └── test/server.test.js            # Mock API unit tests
 ├── byot-epp-server/
 │   ├── package.json
-│   ├── server.js                      # BYOT POST /api/SendOtp 端点服务
-│   └── test/server.test.js            # 端到端 JWE 加解密与转发测试
+│   ├── server.js                      # BYOT POST /api/SendOtp endpoint server
+│   └── test/server.test.js            # End-to-end JWE decryption & forwarding tests
 └── scripts/
-    ├── Deploy-ContainerApps.ps1       # 一键部署 Mock API + BYOT 端点 + Entra 配置
-    └── Setup-TestUser.ps1             # 创建独立测试用户与专用安全组
+    ├── Deploy-ContainerApps.ps1       # Deploy Mock API + BYOT endpoint + Entra setup
+    └── Setup-TestUser.ps1             # Create isolated test user & dedicated security group
 ```
 
 ---
 
-## 快速开始
+## Quick Start
 
-### 1. 本地运行测试
+### 1. Run Local Unit & End-to-End Tests
 
-需要 **Node.js 20+**（无任何第三方 npm 运行时依赖）：
+Requires **Node.js 20+** (no third-party runtime npm dependencies):
 
 ```powershell
-# 运行 Mock 短信 API 测试
+# Run Mock SMS API tests
 node --test .\mock-sms-api\test\server.test.js
 
-# 运行 BYOT SendOtp 端到端 JWE 解密 + Mock 转发测试
+# Run BYOT SendOtp JWE decryption + Mock API forwarding tests
 node --test .\byot-epp-server\test\server.test.js
 ```
 
-### 2. 部署到测试租户（Azure Container Apps 方案）
+### 2. Deploy to a Test Tenant (Azure Container Apps)
 
-需要 **PowerShell 7+** 和 **Azure CLI 2.61+**：
+Requires **PowerShell 7+** and **Azure CLI 2.61+**:
 
 ```powershell
-# 1. 登录目标测试 Entra 租户
+# 1. Sign in to your target test Entra tenant
 az login
 
-# 2. 一键部署 Mock API + BYOT SendOtp 端点 + Entra 应用/证书/第一方权限
+# 2. Deploy Mock SMS API + BYOT SendOtp endpoint + Entra app/certificate/permissions
 pwsh .\scripts\Deploy-ContainerApps.ps1 -Location eastus -ResourceGroup rg-byotmock-api -MinReplicas 1
 
-# 3. 创建独立测试用户与专用安全组（仅对该测试用户启用 SMS MFA）
+# 3. Create an isolated test user & dedicated security group (SMS MFA scoped to this user only)
 pwsh .\scripts\Setup-TestUser.ps1
 ```
 
-随后按 [配置与部署手册](./docs/SETUP-GUIDE.md) 在 Microsoft Graph Explorer 中完成：
-1. 为测试用户绑定手机号；
-2. 仅针对专用安全组 `PATCH` 启用 BYOT SMS 认证方法策略（注意 `isUsableForSignIn` 设为 `false`）。
+Then follow the [Setup Guide](./docs/SETUP-GUIDE.md) in Microsoft Graph Explorer to:
+1. Register a phone number on the test user;
+2. `PATCH` the SMS authentication method policy scoped to the dedicated security group (with `isUsableForSignIn: false`).
 
 ---
 
-## 文档导航
+## Documentation
 
-- **[架构说明（ARCHITECTURE.md）](./docs/ARCHITECTURE.md)**：端到端调用时序、JWT 鉴权与 Audience Binding、JWE 加解密细节、托管架构与安全红线。
-- **[配置与部署手册（SETUP-GUIDE.md）](./docs/SETUP-GUIDE.md)**：前置权限矩阵、Container Apps 一键部署流程、Graph API 配置模板、端到端验证步骤与真实踩坑排查。
+- **[Architecture (`docs/ARCHITECTURE.md`)](./docs/ARCHITECTURE.md)** ([中文版](./docs/ARCHITECTURE.zh-CN.md)): End-to-end sequence diagram, JWT & Audience Binding verification, JWE decryption details, Azure Container Apps hosting design, and security boundaries.
+- **[Setup Guide (`docs/SETUP-GUIDE.md`)](./docs/SETUP-GUIDE.md)** ([中文版](./docs/SETUP-GUIDE.zh-CN.md)): Required permissions matrix, one-command deployment, Graph API policy templates, end-to-end verification steps, and real-world troubleshooting.

@@ -71,20 +71,22 @@ function sendJson(res, statusCode, payload) {
 }
 
 const VIEWER_HTML = `<!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Entra BYOT Mock SMS 控制台</title>
+<title>Entra ID BYOT Mock SMS Console</title>
 <style>
   body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; max-width: 900px; margin: 24px auto; padding: 0 16px; background: #0f172a; color: #e2e8f0; }
-  h1 { font-size: 1.4rem; margin-bottom: 4px; }
+  .header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px 0; }
   .sub { color: #94a3b8; font-size: 0.9rem; margin-bottom: 16px; }
   .bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
   input { flex: 1; min-width: 240px; padding: 8px 12px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; }
   button { padding: 8px 14px; border-radius: 6px; border: none; background: #2563eb; color: #fff; cursor: pointer; font-weight: 600; }
   button.secondary { background: #475569; }
   button.danger { background: #dc2626; }
+  .lang-btn { padding: 6px 12px; font-size: 0.85rem; background: #334155; border: 1px solid #475569; }
   .card { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
   .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
   .otp { font-size: 1.6rem; font-weight: 700; letter-spacing: 3px; color: #38bdf8; font-family: ui-monospace, Consolas, monospace; }
@@ -95,21 +97,89 @@ const VIEWER_HTML = `<!doctype html>
 </style>
 </head>
 <body>
-  <h1>Entra ID BYOT Mock 短信接收台</h1>
-  <div class="sub">仅用于测试租户 MFA 短信/语音联调。输入 API Key 后每 3 秒自动刷新。</div>
+  <div class="header">
+    <h1 id="title">Entra ID BYOT Mock SMS Console</h1>
+    <button id="langToggle" class="lang-btn" onclick="toggleLang()">中文</button>
+  </div>
+  <div id="subtitle" class="sub">For test-tenant MFA SMS/Voice debugging only. Enter your API Key to auto-refresh every 3 seconds.</div>
   <div class="bar">
-    <input id="apiKey" type="password" placeholder="输入 MOCK_API_KEY" />
-    <button onclick="saveAndLoad()">连接并刷新</button>
-    <button class="secondary" onclick="loadMessages()">手动刷新</button>
-    <button class="danger" onclick="clearMessages()">清空记录</button>
+    <input id="apiKey" type="password" placeholder="Enter MOCK_API_KEY" />
+    <button id="btnConnect" onclick="saveAndLoad()">Connect &amp; Refresh</button>
+    <button id="btnRefresh" class="secondary" onclick="loadMessages()">Refresh</button>
+    <button id="btnClear" class="danger" onclick="clearMessages()">Clear</button>
   </div>
   <div id="status"></div>
   <div id="list"></div>
 <script>
+  const I18N = {
+    en: {
+      pageTitle: 'Entra ID BYOT Mock SMS Console',
+      title: 'Entra ID BYOT Mock SMS Console',
+      subtitle: 'For test-tenant MFA SMS/Voice debugging only. Enter your API Key to auto-refresh every 3 seconds.',
+      placeholder: 'Enter MOCK_API_KEY',
+      connect: 'Connect & Refresh',
+      refresh: 'Refresh',
+      clear: 'Clear',
+      copy: 'Copy',
+      copied: 'Copied',
+      toggleLabel: '中文',
+      needKey: 'Please enter your API Key first.',
+      authError: (code) => 'Authentication failed or request error (HTTP ' + code + ')',
+      connected: (n, t) => 'Connected · ' + n + ' message(s) · Updated at ' + t,
+      empty: 'No MFA SMS/Voice requests received yet. Sign in as your test user in an InPrivate window to trigger SMS MFA.',
+      reqFailed: (m) => 'Request failed: ' + m,
+      meta: (id, ts, st) => 'ID: ' + id + ' · Time: ' + ts + ' · Status: ' + st,
+    },
+    zh: {
+      pageTitle: 'Entra ID BYOT Mock 短信接收台',
+      title: 'Entra ID BYOT Mock 短信接收台',
+      subtitle: '仅用于测试租户 MFA 短信/语音联调。输入 API Key 后每 3 秒自动刷新。',
+      placeholder: '输入 MOCK_API_KEY',
+      connect: '连接并刷新',
+      refresh: '手动刷新',
+      clear: '清空记录',
+      copy: '复制',
+      copied: '已复制',
+      toggleLabel: 'English',
+      needKey: '请先输入 API Key。',
+      authError: (code) => '鉴权失败或请求异常 (HTTP ' + code + ')',
+      connected: (n, t) => '已连接 · 共 ' + n + ' 条记录 · 更新时间 ' + t,
+      empty: '暂未收到任何 MFA 短信/语音请求。请在无痕窗口发起 Entra 登录触发短信验证。',
+      reqFailed: (m) => '请求失败: ' + m,
+      meta: (id, ts, st) => 'ID: ' + id + ' · 时间: ' + ts + ' · 状态: ' + st,
+    },
+  };
+
+  let lang = localStorage.getItem('mock_console_lang') === 'zh' ? 'zh' : 'en';
+  let lastMessages = null;
+
   const keyInput = document.getElementById('apiKey');
   const statusEl = document.getElementById('status');
   const listEl = document.getElementById('list');
   keyInput.value = sessionStorage.getItem('mock_api_key') || '';
+
+  function t() { return I18N[lang]; }
+
+  function applyLang() {
+    const d = t();
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+    document.title = d.pageTitle;
+    document.getElementById('title').textContent = d.title;
+    document.getElementById('subtitle').textContent = d.subtitle;
+    keyInput.placeholder = d.placeholder;
+    document.getElementById('btnConnect').textContent = d.connect;
+    document.getElementById('btnRefresh').textContent = d.refresh;
+    document.getElementById('btnClear').textContent = d.clear;
+    document.getElementById('langToggle').textContent = d.toggleLabel;
+    if (lastMessages !== null) renderMessages(lastMessages);
+    else if (!keyInput.value.trim()) statusEl.textContent = d.needKey;
+  }
+
+  function toggleLang() {
+    lang = lang === 'en' ? 'zh' : 'en';
+    localStorage.setItem('mock_console_lang', lang);
+    applyLang();
+  }
 
   function saveAndLoad() {
     sessionStorage.setItem('mock_api_key', keyInput.value.trim());
@@ -126,30 +196,42 @@ const VIEWER_HTML = `<!doctype html>
     return m ? m[1] : '-';
   }
 
+  function copyOtp(btn, otp) {
+    navigator.clipboard.writeText(otp);
+    btn.textContent = t().copied;
+    setTimeout(() => { btn.textContent = t().copy; }, 1200);
+  }
+
+  function renderMessages(messages) {
+    const d = t();
+    statusEl.textContent = d.connected(messages.length, new Date().toLocaleTimeString());
+    if (!messages.length) {
+      listEl.innerHTML = '<div class="card">' + escapeHtml(d.empty) + '</div>';
+      return;
+    }
+    listEl.innerHTML = messages.map((item) => {
+      const otp = extractOtp(item);
+      return '<div class="card">'
+        + '<div class="row"><div><span class="badge">' + escapeHtml(item.channel) + '</span> <strong>' + escapeHtml(item.to) + '</strong></div>'
+        + '<div><span class="otp">' + escapeHtml(otp) + '</span> '
+        + '<button class="secondary" onclick="copyOtp(this, \\'' + escapeHtml(otp) + '\\')">' + escapeHtml(d.copy) + '</button></div></div>'
+        + '<div class="msg">' + escapeHtml(item.text) + '</div>'
+        + '<div class="meta">' + escapeHtml(d.meta(item.id, item.receivedAt, item.status)) + '</div>'
+        + '</div>';
+    }).join('');
+  }
+
   async function loadMessages() {
     const key = keyInput.value.trim();
-    if (!key) { statusEl.textContent = '请先输入 API Key。'; return; }
+    if (!key) { statusEl.textContent = t().needKey; return; }
     try {
       const res = await fetch('/api/messages', { headers: { 'X-API-Key': key } });
-      if (!res.ok) { statusEl.textContent = '鉴权失败或请求异常 (HTTP ' + res.status + ')'; return; }
+      if (!res.ok) { statusEl.textContent = t().authError(res.status); return; }
       const data = await res.json();
-      statusEl.textContent = '已连接 · 共 ' + data.messages.length + ' 条记录 · 更新时间 ' + new Date().toLocaleTimeString();
-      if (!data.messages.length) {
-        listEl.innerHTML = '<div class="card">暂未收到任何 MFA 短信/语音请求。请在无痕窗口发起 Entra 登录触发短信验证。</div>';
-        return;
-      }
-      listEl.innerHTML = data.messages.map((item) => {
-        const otp = extractOtp(item);
-        return '<div class="card">'
-          + '<div class="row"><div><span class="badge">' + escapeHtml(item.channel) + '</span> <strong>' + escapeHtml(item.to) + '</strong></div>'
-          + '<div><span class="otp">' + escapeHtml(otp) + '</span> '
-          + '<button class="secondary" onclick="navigator.clipboard.writeText(\\'' + escapeHtml(otp) + '\\')">复制</button></div></div>'
-          + '<div class="msg">' + escapeHtml(item.text) + '</div>'
-          + '<div class="meta">ID: ' + escapeHtml(item.id) + ' · 时间: ' + escapeHtml(item.receivedAt) + ' · 状态: ' + escapeHtml(item.status) + '</div>'
-          + '</div>';
-      }).join('');
+      lastMessages = data.messages;
+      renderMessages(lastMessages);
     } catch (err) {
-      statusEl.textContent = '请求失败: ' + err.message;
+      statusEl.textContent = t().reqFailed(err.message);
     }
   }
 
@@ -160,6 +242,7 @@ const VIEWER_HTML = `<!doctype html>
     loadMessages();
   }
 
+  applyLang();
   if (keyInput.value) loadMessages();
   setInterval(() => { if (keyInput.value.trim()) loadMessages(); }, 3000);
 </script>

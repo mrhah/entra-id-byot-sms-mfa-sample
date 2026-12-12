@@ -1,46 +1,46 @@
-# 配置与部署手册（Setup Guide）
+# Setup & Deployment Guide
 
-本文档提供从零开始部署、配置 Microsoft Entra ID BYOT 短信 MFA 以及端到端验证的完整操作步骤，并汇总实测过程中遇到的关键注意事项与排查方法。
+> 🌐 **English** | [简体中文](./SETUP-GUIDE.zh-CN.md)
+
+This guide walks through deploying the Mock SMS API and BYOT `SendOtp` endpoint, configuring Microsoft Entra ID, isolating a dedicated test user, and verifying end-to-end SMS MFA delivery.
 
 ---
 
-## 1. 前置条件与权限矩阵
+## 1. Prerequisites & Permissions
 
-### 1.1 环境要求
-- **云环境**：Azure Public Cloud（国际版）下的 **Microsoft Entra workforce 租户**（建议使用独立测试租户，避免影响生产用户）。
-- **本地工具**：
-  - [PowerShell 7+](https://learn.microsoft.com/powershell/scripting/install/install-powershell)（`pwsh`）
-  - [Azure CLI 2.61+](https://learn.microsoft.com/cli/azure/install-azure-cli)（`az`）
-  - [Node.js 20+](https://nodejs.org/)（本地运行测试用）
+### 1.1 Environment
+- **Cloud**: **Microsoft Entra workforce tenant** in **Azure Public Cloud** (use a dedicated test tenant to avoid impacting production users).
+- **Local Tools**:
+  - [PowerShell 7+](https://learn.microsoft.com/powershell/scripting/install/install-powershell) (`pwsh`)
+  - [Azure CLI 2.61+](https://learn.microsoft.com/cli/azure/install-azure-cli) (`az`)
+  - [Node.js 20+](https://nodejs.org/) (for local unit tests)
 
-### 1.2 所需角色与权限
+### 1.2 Required Roles & Permissions
 
-| 范围 | 所需角色/权限 | 用途 |
+| Scope | Required Access | Purpose |
 | --- | --- | --- |
-| Azure 订阅 | `Owner`（或 `Contributor` + `Role Based Access Control Administrator`） | 创建独立资源组与托管资源 |
-| Entra ID | 应用注册权限（如 `Application Developer`） | 创建 BYOT 专用应用注册 |
-| Entra ID | **`Privileged Role Administrator`** | 给微软第一方服务主体（`25ec60fa-f18d-41a4-b398-50044c90ce13`）授予 `Epp.Invoke` 和 Graph `Application.Read.All` |
-| Entra ID | **`Authentication Policy Administrator`** + 委托权限 `Policy.ReadWrite.AuthenticationMethod` | 通过 Graph Explorer 读写 SMS 认证方法策略 |
-| Entra ID | 委托权限 `UserAuthenticationMethod.ReadWrite.All` | 为测试用户绑定手机号 |
+| Azure Subscription | `Owner` (or `Contributor` + `Role Based Access Control Administrator`) | Create the dedicated Resource Group and Container Apps |
+| Entra ID | Application registration permission (e.g., `Application Developer`) | Create the dedicated BYOT App Registration |
+| Entra ID | **`Privileged Role Administrator`** | Grant Microsoft's first-party SP (`25ec60fa-f18d-41a4-b398-50044c90ce13`) `Epp.Invoke` and Graph `Application.Read.All` |
+| Entra ID | **`Authentication Policy Administrator`** + delegated `Policy.ReadWrite.AuthenticationMethod` | Read and update the SMS authentication method policy via Graph Explorer |
+| Entra ID | Delegated `UserAuthenticationMethod.ReadWrite.All` | Register a phone number on the test user |
 
-> 若租户开启了 PIM，请先激活上述角色后再执行脚本。
+> Activate eligible PIM roles before running the scripts.
 
 ---
 
-## 2. 一键部署到 Azure Container Apps
+## 2. One-Command Deployment to Azure Container Apps
 
-所有云端资源都会集中在**唯一一个独立资源组**中，不依赖 Storage Account 或 Key Vault 公网访问，清理时只需删除该资源组即可。
+All cloud resources are isolated inside **one single Resource Group** so cleanup is a single command.
 
-### 步骤 1：登录测试租户
+### Step 1: Sign In to Your Test Tenant
 
 ```powershell
 az login
 az account show --output table
 ```
 
-确认当前租户和订阅为目标测试环境。
-
-### 步骤 2：部署 Mock API、BYOT 端点及 Entra 应用配置
+### Step 2: Deploy Mock SMS API, BYOT Endpoint & Entra Configuration
 
 ```powershell
 pwsh .\scripts\Deploy-ContainerApps.ps1 `
@@ -49,49 +49,51 @@ pwsh .\scripts\Deploy-ContainerApps.ps1 `
     -MinReplicas 1
 ```
 
-脚本会自动完成以下全部工作，并将摘要保存到 `.\epp-output\deployment-summary.json`（已被 `.gitignore` 忽略，不会入库）：
-1. 创建 `rg-byotmock-api` 与 Container Apps Environment `cae-byotmock`；
-2. 部署 Mock 短信 API（`ca-byotmock-sms`）并生成随机 `MOCK_API_KEY`；
-3. 生成 12 个月有效的 RSA-2048 X.509 加密证书（`CN=ExternalPhoneProvider`）；
-4. 创建 Entra 应用注册、注册公钥证书与 `Epp.Invoke` 角色；
-5. 部署 BYOT `SendOtp` 端点（`ca-byotmock-epp`），私钥和 API Key 均写入 Container Apps Secrets；
-6. 将 Entra 应用的 `identifierUris` 绑定为 `api://<BYOT端点域名>/<ApplicationId>`，并授予微软第一方服务主体 `Epp.Invoke` 与 Graph `Application.Read.All`。
+This script automatically:
+1. Creates Resource Group `rg-byotmock-api` and Container Apps Environment `cae-byotmock`;
+2. Deploys the Mock SMS API (`ca-byotmock-sms`) with a randomly generated `MOCK_API_KEY`;
+3. Generates a 12-month RSA-2048 X.509 encryption certificate (`CN=ExternalPhoneProvider`);
+4. Creates the Entra App Registration, uploads the public certificate, and adds the `Epp.Invoke` app role;
+5. Deploys the BYOT `SendOtp` endpoint (`ca-byotmock-epp`) storing the private key and API key as Container Apps Secrets;
+6. Sets `identifierUris` to `api://<endpoint-host>/<appId>` (Audience Binding) and grants Microsoft's first-party SP `Epp.Invoke` and Graph `Application.Read.All`.
 
-### 步骤 3：创建独立测试用户与专用安全组
+All outputs are saved locally to `.\epp-output\deployment-summary.json` (git-ignored).
+
+### Step 3: Create an Isolated Test User & Dedicated Security Group
 
 ```powershell
 pwsh .\scripts\Setup-TestUser.ps1
 ```
 
-脚本会创建：
-- 测试用户：`byot-sms-test@<默认域名>`（密码保存在 `.\epp-output\test-user.json`）
-- 专用安全组：`BYOT-SMS-Test-Users`（**仅包含该测试用户**，确保 SMS 策略隔离不影响其他用户）
+Creates:
+- Test user: `byot-sms-test@<default-domain>` (credentials saved to `.\epp-output\test-user.json`, git-ignored)
+- Security group: `BYOT-SMS-Test-Users` (contains **only** this test user)
 
-### 步骤 4：通过 Graph Explorer 绑定手机号并启用 BYOT 策略
+### Step 4: Bind Phone Number & Enable BYOT SMS Policy in Graph Explorer
 
-使用管理员账号打开 [Microsoft Graph Explorer](https://developer.microsoft.com/graph/graph-explorer)：
+Sign in to [Microsoft Graph Explorer](https://developer.microsoft.com/graph/graph-explorer) as your test tenant administrator:
 
-#### 4.1 为测试用户绑定手机号
-在 **Modify permissions** 中同意 `UserAuthenticationMethod.ReadWrite.All`，执行：
+#### 4.1 Register a Phone Number on the Test User
+Consent to `UserAuthenticationMethod.ReadWrite.All` under **Modify permissions**:
 
 - **Method**: `POST`
 - **URL**: `https://graph.microsoft.com/v1.0/users/<TEST_USER_OBJECT_ID>/authentication/phoneMethods`
 - **Body**:
   ```json
   {
-    "phoneNumber": "+86 13800138001",
+    "phoneNumber": "+1 4255550199",
     "phoneType": "mobile"
   }
   ```
 
-#### 4.2 备份现有 SMS 策略
-在 **Modify permissions** 中同意 `Policy.Read.AuthenticationMethod`，先执行 `GET` 备份：
+#### 4.2 Back Up the Current SMS Policy
+Consent to `Policy.Read.AuthenticationMethod` and run `GET`:
 
 - **Method**: `GET`
 - **URL**: `https://graph.microsoft.com/beta/policies/authenticationMethodsPolicy/authenticationMethodConfigurations/Sms`
 
-#### 4.3 仅对专用组启用 BYOT SMS MFA
-在 **Modify permissions** 中同意 `Policy.ReadWrite.AuthenticationMethod`，执行 `PATCH`：
+#### 4.3 Enable BYOT SMS MFA Scoped Only to the Test Group
+Consent to `Policy.ReadWrite.AuthenticationMethod` and run `PATCH`:
 
 - **Method**: `PATCH`
 - **URL**: `https://graph.microsoft.com/beta/policies/authenticationMethodsPolicy/authenticationMethodConfigurations/Sms`
@@ -117,20 +119,20 @@ pwsh .\scripts\Setup-TestUser.ps1
   }
   ```
 
-> **重要提示**：
-> - 先验证链路可将 `isEvaluationModeEnabled` 设为 `true`（仅验证鉴权和 JWE 解密，不调用 Mock API）；确认通过后再改为 `false` 进入 Live 模式。
-> - 如果测试租户尚未强制 MFA，请在 Entra Admin Center → Users → **Per-user MFA** 中仅对 `byot-sms-test` 点击 **Enable**，或为 `BYOT-SMS-Test-Users` 组创建一条要求 MFA 的 Conditional Access 策略。
+> **Tips**:
+> - Set `isEvaluationModeEnabled: true` first if you want to validate JWT authentication + JWE decryption without calling the Mock SMS API, then switch to `false` for live delivery.
+> - If MFA is not enforced globally in your test tenant, enable **Per-user MFA** for `byot-sms-test` only (Entra Admin Center → Users → Per-user MFA), or add a Conditional Access policy targeting `BYOT-SMS-Test-Users`.
 
 ---
 
-## 3. 端到端验证步骤
+## 3. End-to-End Verification
 
-1. 打开部署输出的 **Mock 短信接收控制台** `https://<YOUR_MOCK_HOST>/`，输入 `MOCK_API_KEY` 点击 **连接并刷新**。
-2. 打开浏览器 **无痕窗口**，访问 `https://myaccount.microsoft.com/`，使用测试账号密码登录。
-3. 在 **Verify your identity** 页面点击 **Text +XX XXXXXXXXXXX**。
-4. 观察 Mock 控制台：3 秒内应收到完整短信文本与 6 位 OTP（例如 `Use verification code 206932 for Microsoft authentication.`），真实手机**不会**收到微软短信。
-5. 复制该 OTP 填回 Entra 登录框并提交，应顺利通过 MFA 进入 **My Account** 页面。
-6. （可选）查看 BYOT 容器日志与 Entra 审核日志：
+1. Open the **Mock SMS Web Console** (`https://<YOUR_MOCK_HOST>/`), paste `MOCK_API_KEY`, and click **Connect & Refresh** (top-right button toggles `EN / 中文`).
+2. In an **InPrivate / Incognito** browser window, go to `https://myaccount.microsoft.com/` and sign in as `byot-sms-test`.
+3. On **Verify your identity**, select **Text +XX XXXXXXXXXXX**.
+4. Within 3 seconds, the Mock Console displays the full Microsoft SMS text and 6-digit OTP (no real carrier SMS is sent).
+5. Click **Copy**, paste the OTP into the Entra sign-in prompt, and verify you land on **My Account**.
+6. *(Optional)* Inspect container logs and Entra Audit Logs:
    ```powershell
    az containerapp logs show --name ca-byotmock-epp --resource-group rg-byotmock-api --type console --tail 30 --follow false
    ```
@@ -138,31 +140,31 @@ pwsh .\scripts\Setup-TestUser.ps1
    az rest --method GET --uri "https://graph.microsoft.com/v1.0/auditLogs/directoryAudits?`$filter=activityDisplayName eq 'ExternalTelephony'&`$top=5"
    ```
 
-### 异常场景模拟（Mock API 内置）
-- 目标手机号尾号为 `0000`：Mock API 返回 `status: "BLOCKED"` → BYOT 端点返回 `422 provider_blocked`。
-- 目标手机号尾号为 `4290`：Mock API 返回 HTTP `429` → BYOT 端点返回 `429 provider_delivery_failed`。
+### Built-In Error Simulation (Mock API)
+- Phone numbers ending in `0000` → Mock API returns `status: "BLOCKED"` → BYOT returns `422 provider_blocked`.
+- Phone numbers ending in `4290` → Mock API returns HTTP `429` → BYOT returns `429 provider_delivery_failed`.
 
 ---
 
-## 4. 常见问题与真实踩坑排查
+## 4. Troubleshooting
 
-| 现象 / 报错 | 根因 | 解决方法 |
+| Symptom / Error | Root Cause | Fix |
 | --- | --- | --- |
-| `PATCH` SMS 策略报 `The tenant is only under trial subscriptions and is not allowed to enable SMS sign-in.` | `includeTargets` 中将 `isUsableForSignIn` 设为了 `true`（该字段表示无密码短信登录，试用租户禁止） | 将 `isUsableForSignIn` 改为 **`false`**（仅开启短信 MFA） |
-| 短信仍发到了真实手机，且 Entra 审核日志显示 `ExternalTelephony: AudienceBindingFailed` | Entra 应用注册的 `identifierUris` 未按端点域名绑定 | 将 `identifierUris` 设为 **`api://<端点域名>/<ApplicationId>`**，并确保服务端 JWT `aud` 白名单包含该 URI，等待 30～60 秒缓存刷新 |
-| 短信发到真实手机，BYOT 容器日志显示在发起登录时才刚启动 | `minReplicas: 0` 导致容器冷启动耗时 ~17 秒，超过 Entra BYOT 超时限制而自动回退 | 测试期间将 `minReplicas` 设为 **`1`**（或触发登录前先访问 `/health` 预热） |
-| Windows PowerShell 5.1 部署后控制台中文乱码 | PS 5.1 的 `Get-Content` 默认非 UTF-8 编码 | 使用 `[IO.File]::ReadAllBytes(...)` 直接读取原始 UTF-8 字节（`scripts/Deploy-ContainerApps.ps1` 已内置修复） |
+| `PATCH` returns `The tenant is only under trial subscriptions and is not allowed to enable SMS sign-in.` | `isUsableForSignIn` was set to `true` (passwordless SMS sign-in, blocked on trial tenants) | Set `isUsableForSignIn` to **`false`** (SMS MFA only) |
+| SMS falls back to real carrier; Audit Logs show `ExternalTelephony: AudienceBindingFailed` | App Registration `identifierUris` is not bound to the endpoint host | Set `identifierUris` to **`api://<endpoint-host>/<ApplicationId>`**, ensure `EPP_IDENTIFIER_URI` matches, wait 30–60s for cache refresh |
+| SMS falls back to real carrier; container logs show replica just started | `minReplicas: 0` caused a ~17s cold start, exceeding Entra's timeout | Set `minReplicas: 1` during testing (or hit `/health` right before signing in) |
+| Garbled Chinese characters in Web Console when deploying from Windows PowerShell 5.1 | PS 5.1 `Get-Content` defaults to non-UTF-8 encoding | Read raw bytes with `[IO.File]::ReadAllBytes(...)` (already built into `scripts/Deploy-ContainerApps.ps1`) |
 
 ---
 
-## 5. 测试完毕后的清理
+## 5. Cleanup
 
-- **保留环境但省费用**：将两个容器缩容回 0：
+- **Scale to zero when idle**:
   ```powershell
   az containerapp update -n ca-byotmock-epp -g rg-byotmock-api --min-replicas 0 --output none
   az containerapp update -n ca-byotmock-sms -g rg-byotmock-api --min-replicas 0 --output none
   ```
-- **彻底删除所有云资源**：
+- **Delete all deployed Azure resources**:
   ```powershell
   az group delete --name rg-byotmock-api --yes --no-wait
   ```
