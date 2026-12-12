@@ -1,0 +1,31 @@
+{
+  "deployment": {
+    "enabled": true,
+    "providerName": "Mock",
+    "languages": [
+      "javascript"
+    ],
+    "supportedEndpointRegions": [
+      "global",
+      "eu"
+    ],
+    "authentication": {
+      "mode": "apiKey",
+      "keyVaultSecretName": "mock-api-key"
+    },
+    "routes": {
+      "global": {
+        "smsEndpoint": "https://<YOUR_MOCK_API_HOST>/api/sms",
+        "voiceEndpoint": "https://<YOUR_MOCK_API_HOST>/api/voice",
+        "timeoutMilliseconds": 1500,
+        "retryIntervalSeconds": 30
+      },
+      "eu": {
+        "smsEndpoint": "https://<YOUR_MOCK_API_HOST>/api/sms",
+        "voiceEndpoint": "https://<YOUR_MOCK_API_HOST>/api/voice",
+        "timeoutMilliseconds": 1500,
+        "retryIntervalSeconds": 30
+      }
+    }
+  }
+}

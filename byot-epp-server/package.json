@@ -1,0 +1,13 @@
+{
+  "name": "entra-byot-epp-server",
+  "version": "1.0.0",
+  "description": "Microsoft Entra ID BYOT SendOtp endpoint (JWT validation, RSA-OAEP-256/A256GCM JWE decryption, Mock SMS forwarding)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

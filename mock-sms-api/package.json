@@ -1,0 +1,13 @@
+{
+  "name": "byot-mock-sms-api",
+  "version": "1.0.0",
+  "description": "Mock SMS and Voice telephony provider API for Microsoft Entra ID BYOT testing",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
