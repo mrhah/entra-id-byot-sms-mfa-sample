@@ -24,8 +24,6 @@ param(
     [string] $ResourceGroup = 'rg-byotmock-api',
     [string] $AppDisplayName = 'EPP Mock BYOT Application',
     [int] $MinReplicas = 1,
-    [string] $ExistingMockBaseUrl,
-    [string] $ExistingMockApiKey,
     [string] $OutputDirectory = (Join-Path $PSScriptRoot '..\epp-output')
 )
 
@@ -66,18 +64,12 @@ if (-not $existingEnv) {
 }
 $envId = (az containerapp env show --name $caeName --resource-group $ResourceGroup --query id -o tsv).Trim()
 
-if ($ExistingMockBaseUrl) {
-    if (-not $ExistingMockApiKey) { throw '-ExistingMockApiKey is required when -ExistingMockBaseUrl is specified.' }
-    $mockBaseUrl = $ExistingMockBaseUrl.TrimEnd('/')
-    $mockApiKey = $ExistingMockApiKey.Trim()
-    Write-Host "`n=== 3. Reusing existing Mock SMS API ($mockBaseUrl) ===" -ForegroundColor Cyan
-} else {
-    Write-Host "`n=== 3. Deploying Mock SMS API (ca-byotmock-sms) ===" -ForegroundColor Cyan
-    $mockApiKey = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)).ToLowerInvariant()
-    $mockServerB64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($mockServerPath))
-    $caSmsName = 'ca-byotmock-sms'
+Write-Host "`n=== 3. Deploying Mock SMS API (ca-byotmock-sms) ===" -ForegroundColor Cyan
+$mockApiKey = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)).ToLowerInvariant()
+$mockServerB64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($mockServerPath))
+$caSmsName = 'ca-byotmock-sms'
 
-    $smsYaml = @"
+$smsYaml = @"
 location: $Location
 properties:
   managedEnvironmentId: $envId
@@ -112,16 +104,15 @@ properties:
       minReplicas: $MinReplicas
       maxReplicas: 2
 "@
-    $smsYamlPath = Join-Path ([IO.Path]::GetTempPath()) 'ca-byotmock-sms.yaml'
-    [IO.File]::WriteAllText($smsYamlPath, $smsYaml, [Text.UTF8Encoding]::new($false))
-    az containerapp create --name $caSmsName --resource-group $ResourceGroup --yaml $smsYamlPath --output none
-    Remove-Item -LiteralPath $smsYamlPath -Force -ErrorAction SilentlyContinue
-    if ($LASTEXITCODE -ne 0) { throw 'Failed to deploy ca-byotmock-sms.' }
+$smsYamlPath = Join-Path ([IO.Path]::GetTempPath()) 'ca-byotmock-sms.yaml'
+[IO.File]::WriteAllText($smsYamlPath, $smsYaml, [Text.UTF8Encoding]::new($false))
+az containerapp create --name $caSmsName --resource-group $ResourceGroup --yaml $smsYamlPath --output none
+Remove-Item -LiteralPath $smsYamlPath -Force -ErrorAction SilentlyContinue
+if ($LASTEXITCODE -ne 0) { throw 'Failed to deploy ca-byotmock-sms.' }
 
-    $smsFqdn = (az containerapp show --name $caSmsName --resource-group $ResourceGroup --query 'properties.configuration.ingress.fqdn' -o tsv).Trim()
-    $mockBaseUrl = "https://$smsFqdn"
-    Write-Host "Mock SMS Console: $mockBaseUrl/"
-}
+$smsFqdn = (az containerapp show --name $caSmsName --resource-group $ResourceGroup --query 'properties.configuration.ingress.fqdn' -o tsv).Trim()
+$mockBaseUrl = "https://$smsFqdn"
+Write-Host "Mock SMS Console: $mockBaseUrl/"
 
 Write-Host "`n=== 4. Generating RSA-2048 X.509 Certificate & Entra App Registration ===" -ForegroundColor Cyan
 $rsa = [Security.Cryptography.RSA]::Create(2048)
