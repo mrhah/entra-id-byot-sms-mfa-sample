@@ -2,6 +2,26 @@
 
 > 🌐 [English](./README.md) | **简体中文**
 
+## 项目背景
+
+出于安全性考虑（全面转向抗钓鱼的 Passkeys 作为默认认证方式），微软将在 Microsoft Entra ID 中**逐步下线微软自带的 SMS 短信与语音 MFA 下发服务**：
+- **2026 年 9 月 1 日**：Passkeys 成为默认认证体验，并为已启用 SMS/语音的用户自动开启。
+- **2027 年 2 月 1 日**：对除全局管理员和外部用户外的所有用户下线微软自带的 SMS 和语音下发通道。
+- **2027 年 7 月 1 日**：对全局管理员和外部用户下线微软自带的 SMS 和语音下发通道。
+
+如果企业因合规、区域或业务场景要求，**后续依然希望保留 SMS 短信 MFA 验证，并且希望接入自己的短信供应商**，则可以通过微软提供的 **BYOT（Bring Your Own Telephony）** 架构对接自有短信网关。
+
+**本项目就是一套可端到端运行的示例代码（Sample Code）**，完整演示如何实现这一目标——涵盖 Entra ID BYOT 所需的 `SendOtp` 网关（JWT 验签、Audience Binding、JWE 解密）以及可直接用于联调的 Mock 短信供应商 API，方便在尚未接入真实运营商前跑通全流程，并在后续平滑替换为真实短信商 API。
+
+**微软官方参考文档：**
+- [Passkeys by default and retirement of Microsoft-provided SMS and voice authentication](https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sms-voice-retirement)
+- [Choose your own telephony provider for SMS and voice authentication](https://learn.microsoft.com/en-us/entra/identity/authentication/concept-telephony-providers)
+- [Set up SMS and voice with your own telephony provider by using APIs (BYOT)](https://learn.microsoft.com/en-us/entra/identity/authentication/bring-your-own-telephony-set-up)
+
+---
+
+## 项目包含内容
+
 本项目提供一套完整、可端到端验证的 **Microsoft Entra ID BYOT（自带短信/语音供应商）** 实现，包含：
 
 1. **Mock 短信供应商 API（[`mock-sms-api/`](./mock-sms-api/)）**：零外部依赖的 Node.js 服务，内置 API Key 鉴权、实时中文 OTP 查看网页控制台，以及异常场景模拟（风控拦截 `422`、限流 `429`）。

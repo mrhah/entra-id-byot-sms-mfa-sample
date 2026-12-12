@@ -2,6 +2,26 @@
 
 > 🌐 **English** | [简体中文](./README.zh-CN.md)
 
+## Background
+
+For security reasons (moving toward phishing-resistant passkeys by default), Microsoft is **retiring Microsoft-provided SMS and voice MFA delivery** in Microsoft Entra ID:
+- **September 1, 2026**: Passkeys become the default authentication experience and are automatically enabled for users with SMS or voice enabled.
+- **February 1, 2027**: Microsoft-provided SMS and voice delivery retires for all users (except Global Administrators and external users).
+- **July 1, 2027**: Microsoft-provided SMS and voice delivery retires for Global Administrators and external users.
+
+If your organization still needs **SMS or voice MFA** due to compliance, regional, or business requirements — and wants to deliver OTPs through **your own SMS/telephony provider** — you can integrate your provider via **BYOT (Bring Your Own Telephony)**.
+
+**This repository provides end-to-end sample code** demonstrating how to implement and test Microsoft Entra ID BYOT, including a complete `SendOtp` gateway (JWT verification, Audience Binding, JWE decryption) and a Mock SMS Provider API so you can validate the full sign-in flow even before onboarding a real carrier.
+
+**Official Microsoft references:**
+- [Passkeys by default and retirement of Microsoft-provided SMS and voice authentication](https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sms-voice-retirement)
+- [Choose your own telephony provider for SMS and voice authentication](https://learn.microsoft.com/en-us/entra/identity/authentication/concept-telephony-providers)
+- [Set up SMS and voice with your own telephony provider by using APIs (BYOT)](https://learn.microsoft.com/en-us/entra/identity/authentication/bring-your-own-telephony-set-up)
+
+---
+
+## What's Included
+
 A complete, end-to-end verified **Microsoft Entra ID BYOT (Bring Your Own Telephony)** implementation for SMS/Voice MFA testing, including:
 
 1. **Mock SMS Provider API ([`mock-sms-api/`](./mock-sms-api/))**: Zero-dependency Node.js service with constant-time API key authentication, a live OTP Web Console (English default with one-click `EN / 中文` toggle), and built-in failure simulation (`BLOCKED` → `422`, throttling → `429`).
