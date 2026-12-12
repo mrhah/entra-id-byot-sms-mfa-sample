@@ -16,7 +16,7 @@ entra-byot-sms-mock/
 ├── docs/
 │   ├── ARCHITECTURE.md                # 详细架构说明、安全模型与协议契约
 │   ├── SETUP-GUIDE.md                 # 详细配置部署手册、Graph API 配置与常见坑排查
-│   └── REUSE-EXISTING-DEPLOYMENT.md   # 直接复用已部署环境的测试指南（同租户/跨租户）
+│   └── REUSE-EXISTING-DEPLOYMENT.md   # 跨租户复用已有 Mock 短信 API 测试指南
 ├── mock-sms-api/
 │   ├── package.json
 │   ├── server.js                      # Mock 短信/语音 API + Web 控制台
@@ -71,4 +71,4 @@ pwsh .\scripts\Setup-TestUser.ps1
 
 - **[架构说明（ARCHITECTURE.md）](./docs/ARCHITECTURE.md)**：端到端调用时序、JWT 鉴权与 Audience Binding、JWE 加解密细节、托管架构与安全红线。
 - **[配置与部署手册（SETUP-GUIDE.md）](./docs/SETUP-GUIDE.md)**：前置权限矩阵、Container Apps 一键部署流程、Graph API 配置模板、端到端验证步骤与真实踩坑排查。
-- **[复用已部署环境指南（REUSE-EXISTING-DEPLOYMENT.md）](./docs/REUSE-EXISTING-DEPLOYMENT.md)**：团队成员如何直接复用已部署好的 BYOT 端点和 Mock 短信 API 进行测试（含同租户 0 部署与跨租户复用说明）。
+- **[复用已有 Mock API 指南（REUSE-EXISTING-DEPLOYMENT.md）](./docs/REUSE-EXISTING-DEPLOYMENT.md)**：其他租户如何直接复用已部署的 Mock 短信 API，仅部署自己租户的 BYOT 端点完成测试。
