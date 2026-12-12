@@ -1,6 +1,6 @@
 # 架构说明（Architecture）
 
-本文档说明 Microsoft Entra ID **BYOT（Bring Your Own Telephony）** 短信/语音 MFA 集成的整体架构、安全协议、数据流以及本项目的两种托管实现方案。
+本文档说明 Microsoft Entra ID **BYOT（Bring Your Own Telephony）** 短信/语音 MFA 集成的整体架构、安全协议、数据流与云端托管设计。
 
 ---
 
@@ -14,7 +14,7 @@ sequenceDiagram
     participant User as 测试用户浏览器
     participant Entra as Microsoft Entra ID<br/>(Phone Provider SP: 25ec60fa...)
     participant Graph as Microsoft Graph
-    participant EPP as BYOT SendOtp 端点<br/>(ca-byotmock-epp / Azure Function)
+    participant EPP as BYOT SendOtp 端点<br/>(ca-byotmock-epp)
     participant Mock as 短信供应商 API<br/>(ca-byotmock-sms)
 
     User->>Entra: 账号密码登录，触发 SMS MFA
@@ -84,22 +84,17 @@ Entra ID 在发起出站 HTTP 请求前，会在服务端强制执行 **Audience
 
 ---
 
-## 3. 两种托管部署方案对比
+## 3. 云端托管架构（Azure Container Apps）
 
-本项目同时支持以下两种部署架构：
-
-| 维度 | 方案 A：Azure Container Apps（本项目默认） | 方案 B：Azure Functions（官方示例仓库 + `byot-function-adapter/`） |
-| --- | --- | --- |
-| 适用场景 | 测试研究、低成本 PoC、订阅策略禁用 Storage/KeyVault 公网访问时 | 生产环境标准交付、企业已具备 VNet/Key Vault 体系 |
-| 核心资源 | 单个资源组内 1 个 Container Apps Env + 2 个 Container Apps | Function App (`FC1`/`EP1`) + Storage + Key Vault + Log Analytics + App Insights |
-| 密钥/私钥存储 | Container Apps Secrets（无公网 Key Vault 依赖） | Azure Key Vault（Managed Identity 读取） |
-| 入站鉴权 | 应用内标准 Entra JWKS RS256 验签 | Azure Functions Easy Auth 平台层校验 |
-| 成本与冷启动 | Consumption 每月含免费额度；测试时建议 `minReplicas: 1` 避免冷启动超时 | `FC1` 含免费额度但缩容到 0 有冷启动；生产建议 `FC1` + 1 个 always-ready 实例或 `EP1` |
+本项目将全部云资源收敛在**唯一一个独立资源组**中，采用 **Azure Container Apps Consumption**：
+- **核心资源**：1 个 Container Apps Environment（`cae-byotmock`）+ 2 个 Container Apps（`ca-byotmock-epp` 和 `ca-byotmock-sms`），无需创建 Storage Account、Key Vault 或 Log Analytics。
+- **密钥管理**：RSA-2048 解密私钥（`epp-private-key-b64`）和 `MOCK_API_KEY`（`mock-api-key`）均以 Container Apps Secrets 安全存储。
+- **成本与延迟**：Consumption 每月包含免费额度；测试时建议 `minReplicas: 1` 消除冷启动超时，闲置不用时可调回 `minReplicas: 0` 或直接删除资源组。
 
 ---
 
 ## 4. 关键非功能约束与安全红线
 
-1. **严格超时与冷启动约束**：Entra ID 调用 BYOT 端点的等待窗口极短（官方建议供应商 API 超时 `1500ms`，最大 `2500ms`）。若端点处于 0 实例冷启动（约 15～20 秒），Entra 会判定超时并**自动回退到微软默认短信通道**。
+1. **严格超时与冷启动约束**：Entra ID 调用 BYOT 端点的等待窗口极短（建议供应商 API 超时 `1500ms`～`2000ms`）。若端点处于 0 实例冷启动（约 15～20 秒），Entra 会判定超时并**自动回退到微软默认短信通道**。
 2. **前导零保留**：`otp` 必须全程以字符串处理（例如 `"001234"`），严禁转为数字导致前导零丢失，也不要自行重新生成验证码。
-3. **敏感数据零日志**：BYOT 端点（`byot-epp-server` 和 `byot-function-adapter`）在控制台日志与错误响应中**绝不记录**手机号、`otp`、`message`、`nonce`、Token、密钥或原始供应商响应。Mock API 的网页控制台仅用于无真实运营商时的测试联调，严禁用于生产。
+3. **敏感数据零日志**：BYOT 端点（`byot-epp-server`）在控制台日志与错误响应中**绝不记录**手机号、`otp`、`message`、`nonce`、Token、密钥或原始供应商响应。Mock API 的网页控制台仅用于无真实运营商时的测试联调，严禁用于生产。

@@ -27,7 +27,7 @@
 
 ---
 
-## 2. 方案 A：一键部署到 Azure Container Apps（推荐测试/低成本）
+## 2. 一键部署到 Azure Container Apps
 
 所有云端资源都会集中在**唯一一个独立资源组**中，不依赖 Storage Account 或 Key Vault 公网访问，清理时只需删除该资源组即可。
 
@@ -123,24 +123,7 @@ pwsh .\scripts\Setup-TestUser.ps1
 
 ---
 
-## 3. 方案 B：接入微软官方 Azure Functions 示例仓库
-
-如果希望使用官方 [ExternalPhoneProvider-AzureFunction-Sample](https://github.com/Azure-Samples/ExternalPhoneProvider-AzureFunction-Sample) 的 Azure Functions（`FC1`/`EP1`）+ Key Vault 架构：
-
-1. 克隆或 Fork 官方仓库；
-2. 将本项目 [`byot-function-adapter/`](../byot-function-adapter/) 下的文件复制到官方仓库对应路径：
-   - `setup/providers/mock.json`（将 `<YOUR_MOCK_API_HOST>` 替换为实际公网 HTTPS 域名）
-   - 在 `setup/providers/catalog.json` 的 `providers` 数组中追加 `{"id":"mock","displayName":"Mock","file":"mock.json"}`
-   - `javascript/src/functions/providers/mock.js`
-   - 在 `javascript/src/functions/providers/index.js` 中导入并在 `selectProvider` 中添加 `case 'mock': return mock;`
-   - `javascript/test/mock-provider.test.js`
-3. 在 `javascript/` 目录执行 `npm ci && npm test`，然后运行官方 `./package-javascript.ps1` 生成 `artifacts/javascript/released-package.zip`；
-4. 运行 `Setup-Epp.ps1`（传入 `-Provider mock -Language javascript -PackagePath .\artifacts\javascript\released-package.zip`）；
-5. 在生成的 Key Vault 中为 `mock-api-key` 新建一个 **Enabled** 版本，填入真实的 `MOCK_API_KEY`。
-
----
-
-## 4. 端到端验证步骤
+## 3. 端到端验证步骤
 
 1. 打开部署输出的 **Mock 短信接收控制台** `https://<YOUR_MOCK_HOST>/`，输入 `MOCK_API_KEY` 点击 **连接并刷新**。
 2. 打开浏览器 **无痕窗口**，访问 `https://myaccount.microsoft.com/`，使用测试账号密码登录。
@@ -161,19 +144,18 @@ pwsh .\scripts\Setup-TestUser.ps1
 
 ---
 
-## 5. 常见问题与真实踩坑排查
+## 4. 常见问题与真实踩坑排查
 
 | 现象 / 报错 | 根因 | 解决方法 |
 | --- | --- | --- |
 | `PATCH` SMS 策略报 `The tenant is only under trial subscriptions and is not allowed to enable SMS sign-in.` | `includeTargets` 中将 `isUsableForSignIn` 设为了 `true`（该字段表示无密码短信登录，试用租户禁止） | 将 `isUsableForSignIn` 改为 **`false`**（仅开启短信 MFA） |
 | 短信仍发到了真实手机，且 Entra 审核日志显示 `ExternalTelephony: AudienceBindingFailed` | Entra 应用注册的 `identifierUris` 未按端点域名绑定 | 将 `identifierUris` 设为 **`api://<端点域名>/<ApplicationId>`**，并确保服务端 JWT `aud` 白名单包含该 URI，等待 30～60 秒缓存刷新 |
 | 短信发到真实手机，BYOT 容器日志显示在发起登录时才刚启动 | `minReplicas: 0` 导致容器冷启动耗时 ~17 秒，超过 Entra BYOT 超时限制而自动回退 | 测试期间将 `minReplicas` 设为 **`1`**（或触发登录前先访问 `/health` 预热） |
-| 标准 `Setup-Epp.ps1` 部署报 Key Vault `ForbiddenByConnection: Public network access is disabled` | 订阅上层 Azure Policy 强制关闭了 Storage/KeyVault 公网访问 | 使用本项目的 **Azure Container Apps 方案**，或在 VNet + Private Endpoint 环境内部署 |
 | Windows PowerShell 5.1 部署后控制台中文乱码 | PS 5.1 的 `Get-Content` 默认非 UTF-8 编码 | 使用 `[IO.File]::ReadAllBytes(...)` 直接读取原始 UTF-8 字节（`scripts/Deploy-ContainerApps.ps1` 已内置修复） |
 
 ---
 
-## 6. 测试完毕后的清理
+## 5. 测试完毕后的清理
 
 - **保留环境但省费用**：将两个容器缩容回 0：
   ```powershell
