@@ -32,9 +32,12 @@ https://github.com/user-attachments/assets/3bb3b993-1393-4884-8d65-c2ae74e60535
 
 本项目提供一套完整、可端到端验证的 **Microsoft Entra ID BYOT（自带短信/语音供应商）** 实现，包含：
 
-1. **Mock 短信供应商 API（[`mock-sms-api/`](./mock-sms-api/)）**：零外部依赖的 Node.js 服务，内置 API Key 鉴权、实时中文 OTP 查看网页控制台，以及异常场景模拟（风控拦截 `422`、限流 `429`）。
-2. **BYOT `SendOtp` 端点服务（[`byot-epp-server/`](./byot-epp-server/)）**：完整实现微软 Entra ID BYOT 契约（Entra JWKS RS256 验签、`Epp.Invoke` 角色与第一方调用方校验、Audience Binding 校验、`RSA-OAEP-256` + `A256GCM` JWE 解密、Evaluation/Live 双模式），部署在 **Azure Container Apps Consumption**（免 Storage/KeyVault 公网依赖、极低成本）。
-3. **一键部署与隔离脚本（[`scripts/`](./scripts/)）**：在单一独立资源组内完成 Container Apps 部署、RSA-2048 加密证书签发、Entra 应用注册与第一方服务主体授权，以及独立测试用户/安全组创建。
+1. **Mock 短信供应商 API（[`mock-sms-api/`](./mock-sms-api/)）**：零外部依赖的 Node.js 服务，内置 API Key 鉴权、实时双语（默认英文 / 一键切中文）OTP 网页控制台，以及异常场景模拟（风控拦截 `422`、限流 `429`）。
+2. **BYOT `SendOtp` 端点与可插拔供应商 Adapter（[`byot-epp-server/`](./byot-epp-server/)）**：完整实现微软 Entra ID BYOT 契约（Entra JWKS RS256 验签、`Epp.Invoke` 角色与第一方调用方校验、Audience Binding 校验、`RSA-OAEP-256` + `A256GCM` JWE 解密、Evaluation/Live 双模式），内置两套零外部依赖的 Adapter，通过环境变量 `EPP_PROVIDER` 一键切换：
+   - **`mock`**（[`adapters/mock.js`](./byot-epp-server/adapters/mock.js)）：默认测试适配器，对接本项目的 Mock 短信 API。
+   - **`aliyun-dypns`**（[`adapters/aliyun-dypns.js`](./byot-epp-server/adapters/aliyun-dypns.js)）：**阿里云号码认证服务（`SendSmsVerifyCode` / 原生 `ACS3-HMAC-SHA256` 签名）真实短信通道示例**——免企业签名报备即可直接将微软生成的 OTP 下发至中国大陆真实手机。
+   - 易于扩展：如需接入腾讯云、Twilio、Infobip 等其他短信商，只需在 [`byot-epp-server/adapters/`](./byot-epp-server/adapters/) 下新增一个文件并在 [`adapters/index.js`](./byot-epp-server/adapters/index.js) 注册即可。
+3. **一键部署与隔离脚本（[`scripts/`](./scripts/)）**：在单一独立资源组内通过 **Azure Container Apps Consumption** 完成部署（免 Storage/KeyVault 公网依赖、极低成本），自动签发 RSA-2048 加密证书、配置 Entra 应用注册与第一方服务主体授权，并创建独立测试用户与专用安全组。
 
 ---
 

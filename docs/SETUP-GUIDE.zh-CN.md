@@ -157,22 +157,50 @@ pwsh .\scripts\Setup-TestUser.ps1
 
 ---
 
-## 5. 可选：切换到阿里云号码认证服务发送真实短信
+## 5. 可选：切换到阿里云号码认证服务发送真实短信（`aliyun-dypns` Adapter）
 
-`byot-epp-server` 内置了零外部依赖的 **阿里云号码认证服务（`dypnsapi.aliyuncs.com` / `SendSmsVerifyCode`）** 适配器（原生 `ACS3-HMAC-SHA256` 签名），支持将 Entra 生成的原始 OTP（保留前导零）直接发送到中国大陆真实手机，无需申请企业短信签名资质。
+`byot-epp-server` 内置了开箱即用、零外部依赖的 **阿里云号码认证服务（`dypnsapi.aliyuncs.com` / `SendSmsVerifyCode`）Adapter**（[`byot-epp-server/adapters/aliyun-dypns.js`](../byot-epp-server/adapters/aliyun-dypns.js)，原生 `ACS3-HMAC-SHA256` 签名），支持将 Entra 生成的原始 OTP（保留前导零）直接发送到中国大陆（`+86`）真实手机，**无需申请企业短信签名资质**。
 
-在 `ca-byotmock-epp` 上配置以下环境变量 / Container Apps Secrets 即可切换：
+### 步骤 5.1：在阿里云控制台完成准备
+1. 登录 [阿里云号码认证服务控制台](https://dypns.console.aliyun.com/smsServiceOverview)，开通 **短信认证服务**。
+2. 购买 **短信认证服务套餐包**（或确保阿里云账户有充足余额）。
+3. 进入 **短信认证参数配置 → 赠送签名配置 / 赠送模板配置**，记下已审核通过的赠送签名（例如 `恒创联众`）和赠送模板 Code（例如 `100001`，包含 `${code}` 和 `${min}` 变量）。
+   > 说明：控制台概览页「快速测试 → 测试手机号码（最多 5 个）」的限制仅针对网页测试按钮；直接通过 `SendSmsVerifyCode` API 使用赠送签名/模板并配合有效套餐包或余额，即可向**任意中国大陆 11 位手机号**下发真实短信。
+4. 前往 **阿里云 RAM 访问控制**，创建一个最小权限的 RAM 子账号（勾选 OpenAPI 调用访问），授予 **`AliyunDypnsFullAccess`** 权限，并保存 `AccessKey ID` 和 `AccessKey Secret`。
 
-| 变量名 | 说明 / 示例 |
-| --- | --- |
-| `EPP_PROVIDER` | `aliyun-dypns`（默认为 `mock`） |
-| `EPP_TIMEOUT_MS` | `2500` |
-| `ALIYUN_DYPNS_ENDPOINT` | `https://dypnsapi.aliyuncs.com` |
-| `ALIYUN_SIGN_NAME` | 阿里云号码认证控制台中的赠送签名名称 |
-| `ALIYUN_TEMPLATE_CODE` | 如 `100001`（包含 `${code}` 和 `${min}` 变量） |
-| `ALIYUN_VALID_MINUTES` | `5` |
-| `ALIYUN_ACCESS_KEY_ID` *(Secret)* | 具备 `AliyunDypnsFullAccess` 的 RAM 子账号 AccessKey ID |
-| `ALIYUN_ACCESS_KEY_SECRET` *(Secret)* | 对应 RAM 子账号 AccessKey Secret |
+### 步骤 5.2：将云端 `ca-byotmock-epp` 切换为 `aliyun-dypns`
+
+将阿里云 AK/SK 存入 Azure Container Apps Secrets 并更新环境变量：
+
+```powershell
+# 1. 将阿里云 RAM 密钥写入 Container Apps Secrets
+az containerapp secret set `
+    --name ca-byotmock-epp `
+    --resource-group rg-byotmock-api `
+    --secrets "aliyun-access-key-id=<你的阿里云AccessKeyId>" "aliyun-access-key-secret=<你的阿里云AccessKeySecret>"
+
+# 2. 切换 EPP_PROVIDER 为 aliyun-dypns
+az containerapp update `
+    --name ca-byotmock-epp `
+    --resource-group rg-byotmock-api `
+    --set-env-vars `
+      "EPP_PROVIDER=aliyun-dypns" `
+      "EPP_TIMEOUT_MS=2500" `
+      "ALIYUN_DYPNS_ENDPOINT=https://dypnsapi.aliyuncs.com" `
+      "ALIYUN_SIGN_NAME=<你的赠送签名名称>" `
+      "ALIYUN_TEMPLATE_CODE=100001" `
+      "ALIYUN_VALID_MINUTES=5" `
+      "ALIYUN_ACCESS_KEY_ID=secretref:aliyun-access-key-id" `
+      "ALIYUN_ACCESS_KEY_SECRET=secretref:aliyun-access-key-secret"
+```
+
+访问 `GET https://<你的BYOT端点域名>/health` 验证返回值包含 `"provider": "aliyun-dypns"` 后，即可用测试账号真机实测收短信登录。
+
+### 步骤 5.3：随时切回 Mock 通道
+
+```powershell
+az containerapp update --name ca-byotmock-epp --resource-group rg-byotmock-api --set-env-vars "EPP_PROVIDER=mock"
+```
 
 ---
 

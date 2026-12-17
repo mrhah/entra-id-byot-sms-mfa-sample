@@ -157,22 +157,50 @@ Consent to `Policy.ReadWrite.AuthenticationMethod` and run `PATCH`:
 
 ---
 
-## 5. Optional: Switch to Real SMS Delivery via Alibaba Cloud DYPNS
+## 5. Optional: Switch to Real SMS Delivery via Alibaba Cloud DYPNS (`aliyun-dypns` Adapter)
 
-`byot-epp-server` includes a built-in zero-dependency **Alibaba Cloud Phone Number Verification Service (`dypnsapi.aliyuncs.com` / `SendSmsVerifyCode`)** provider signed with `ACS3-HMAC-SHA256`, which forwards Entra's original OTP (preserving leading zeros) to real China mainland mobile numbers without requiring enterprise SMS signature approval.
+`byot-epp-server` includes a ready-to-use, zero-dependency adapter ([`byot-epp-server/adapters/aliyun-dypns.js`](../byot-epp-server/adapters/aliyun-dypns.js)) for **Alibaba Cloud Phone Number Verification Service (`dypnsapi.aliyuncs.com` / `SendSmsVerifyCode`)** signed with native `ACS3-HMAC-SHA256`. It forwards Entra's original OTP (preserving leading zeros) to real China mainland (`+86`) mobile numbers without requiring enterprise SMS signature approval.
 
-Set the following environment variables / Container Apps Secrets on `ca-byotmock-epp`:
+### Step 5.1: Prepare Alibaba Cloud Console
+1. Sign in to the [Alibaba Cloud Phone Number Verification Service (DYPNS) Console](https://dypns.console.aliyun.com/smsServiceOverview) and activate **SMS Verification Service (短信认证服务)**.
+2. Purchase an **SMS Verification Service Package (短信认证服务套餐包)** or ensure your Alibaba Cloud account has sufficient balance.
+3. Under **SMS Verification Parameter Configuration → Complimentary Signatures & Templates (赠送签名配置 / 赠送模板配置)**, note an approved complimentary `SignName` (e.g., `恒创联众`) and `TemplateCode` (e.g., `100001`, which uses `${code}` and `${min}`).
+   > Note: The "Test Phone Numbers" whitelist on the console Overview page applies only to the web "Quick Test" button. Calling the `SendSmsVerifyCode` API with an approved complimentary signature/template and a valid package delivers to any valid China mainland 11-digit mobile number.
+4. In **Alibaba Cloud RAM Console**, create a least-privilege RAM user with **OpenAPI Access**, attach the `AliyunDypnsFullAccess` policy, and save its `AccessKey ID` and `AccessKey Secret`.
 
-| Variable | Example / Source |
-| --- | --- |
-| `EPP_PROVIDER` | `aliyun-dypns` (default is `mock`) |
-| `EPP_TIMEOUT_MS` | `2500` |
-| `ALIYUN_DYPNS_ENDPOINT` | `https://dypnsapi.aliyuncs.com` |
-| `ALIYUN_SIGN_NAME` | Approved or complimentary signature name from DYPNS console |
-| `ALIYUN_TEMPLATE_CODE` | e.g., `100001` (template with `${code}` and `${min}`) |
-| `ALIYUN_VALID_MINUTES` | `5` |
-| `ALIYUN_ACCESS_KEY_ID` *(Secret)* | RAM user AccessKey ID with `AliyunDypnsFullAccess` |
-| `ALIYUN_ACCESS_KEY_SECRET` *(Secret)* | RAM user AccessKey Secret |
+### Step 5.2: Switch `ca-byotmock-epp` to `aliyun-dypns`
+
+Store the Alibaba Cloud credentials as Container Apps Secrets and update the environment variables:
+
+```powershell
+# 1. Add Alibaba Cloud RAM credentials as Container Apps Secrets
+az containerapp secret set `
+    --name ca-byotmock-epp `
+    --resource-group rg-byotmock-api `
+    --secrets "aliyun-access-key-id=<YOUR_ALIYUN_ACCESS_KEY_ID>" "aliyun-access-key-secret=<YOUR_ALIYUN_ACCESS_KEY_SECRET>"
+
+# 2. Switch EPP_PROVIDER to aliyun-dypns
+az containerapp update `
+    --name ca-byotmock-epp `
+    --resource-group rg-byotmock-api `
+    --set-env-vars `
+      "EPP_PROVIDER=aliyun-dypns" `
+      "EPP_TIMEOUT_MS=2500" `
+      "ALIYUN_DYPNS_ENDPOINT=https://dypnsapi.aliyuncs.com" `
+      "ALIYUN_SIGN_NAME=<YOUR_SIGN_NAME>" `
+      "ALIYUN_TEMPLATE_CODE=100001" `
+      "ALIYUN_VALID_MINUTES=5" `
+      "ALIYUN_ACCESS_KEY_ID=secretref:aliyun-access-key-id" `
+      "ALIYUN_ACCESS_KEY_SECRET=secretref:aliyun-access-key-secret"
+```
+
+Verify the active provider via `GET https://<YOUR_BYOT_EPP_HOST>/health` — it should return `"provider": "aliyun-dypns"`.
+
+### Step 5.3: Switch Back to `mock` Anytime
+
+```powershell
+az containerapp update --name ca-byotmock-epp --resource-group rg-byotmock-api --set-env-vars "EPP_PROVIDER=mock"
+```
 
 ---
 
