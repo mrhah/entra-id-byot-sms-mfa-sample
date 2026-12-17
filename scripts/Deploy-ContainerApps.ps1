@@ -36,7 +36,7 @@ $GraphApplicationReadAllRoleId = '9a5d68dd-52b0-4cc2-bd40-abcf44ac3a30'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $mockServerPath = Join-Path $repoRoot 'mock-sms-api\server.js'
-$eppServerPath = Join-Path $repoRoot 'byot-epp-server\server.js'
+$eppDir = Join-Path $repoRoot 'byot-epp-server'
 
 Write-Host '=== 1. Checking Azure CLI session ===' -ForegroundColor Cyan
 $accountJson = az account show --output json 2>$null
@@ -135,7 +135,12 @@ $eppRoleId = [Guid]::NewGuid().ToString()
 
 Write-Host "`n=== 5. Deploying BYOT SendOtp Endpoint (ca-byotmock-epp) ===" -ForegroundColor Cyan
 $caEppName = 'ca-byotmock-epp'
-$eppServerB64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($eppServerPath))
+$eppTgzPath = Join-Path ([IO.Path]::GetTempPath()) 'byot-epp-server.tar.gz'
+if (Test-Path -LiteralPath $eppTgzPath) { Remove-Item -LiteralPath $eppTgzPath -Force }
+tar -czf $eppTgzPath -C $eppDir server.js adapters
+if ($LASTEXITCODE -ne 0) { throw 'Failed to archive byot-epp-server.' }
+$eppTgzB64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($eppTgzPath))
+Remove-Item -LiteralPath $eppTgzPath -Force -ErrorAction SilentlyContinue
 
 $eppYaml = @"
 location: $Location
@@ -159,10 +164,12 @@ properties:
         command:
           - sh
           - -c
-          - 'echo "`$APP_JS_B64" | base64 -d > /tmp/server.js && exec node /tmp/server.js'
+          - 'echo "`$APP_TGZ_B64" | base64 -d | tar -xz -C /tmp && exec node /tmp/server.js'
         env:
           - name: PORT
             value: "8080"
+          - name: EPP_PROVIDER
+            value: "mock"
           - name: EPP_TENANT_ID
             value: "$tenantId"
           - name: EPP_APP_ID
@@ -177,8 +184,8 @@ properties:
             secretRef: epp-private-key-b64
           - name: MOCK_API_KEY
             secretRef: mock-api-key
-          - name: APP_JS_B64
-            value: "$eppServerB64"
+          - name: APP_TGZ_B64
+            value: "$eppTgzB64"
         resources:
           cpu: 0.25
           memory: 0.5Gi

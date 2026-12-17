@@ -55,8 +55,12 @@ entra-byot-sms-mock/
 │   └── test/server.test.js            # Mock API unit tests
 ├── byot-epp-server/
 │   ├── package.json
-│   ├── server.js                      # BYOT POST /api/SendOtp endpoint server
-│   └── test/server.test.js            # End-to-end JWE decryption & forwarding tests
+│   ├── server.js                      # BYOT POST /api/SendOtp core (JWT, JWE, adapter routing)
+│   ├── adapters/
+│   │   ├── index.js                   # Pluggable SMS provider adapter registry (EPP_PROVIDER)
+│   │   ├── mock.js                    # Mock SMS Provider adapter (default)
+│   │   └── aliyun-dypns.js            # Alibaba Cloud DYPNS (SendSmsVerifyCode) adapter
+│   └── test/server.test.js            # End-to-end JWE decryption & adapter tests
 └── scripts/
     ├── Deploy-ContainerApps.ps1       # Deploy Mock API + BYOT endpoint + Entra setup
     └── Setup-TestUser.ps1             # Create isolated test user & dedicated security group

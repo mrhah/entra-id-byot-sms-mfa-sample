@@ -4,7 +4,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const http = require('node:http');
-const { createByotServer, normalizeChinaMobile, mapAliyunResponse } = require('../server');
+const { createByotServer, getAdapter, listAdapters, normalizeChinaMobile, mapAliyunResponse } = require('../server');
 const { createMockSmsServer } = require('../../mock-sms-api/server');
 
 const MOCK_KEY = 'test-mock-key-xyz';
@@ -120,6 +120,13 @@ test('Live mode decrypts JWE, forwards leading-zero OTP to Mock SMS API, and ret
     assert.equal(msgs.count, 1);
     assert.equal(msgs.messages[0].otp, '009876');
     assert.equal(msgs.messages[0].to, '+14255550199');
+});
+
+test('Adapter registry lists built-in adapters and rejects unknown names', () => {
+    assert.deepEqual(listAdapters().sort(), ['aliyun-dypns', 'mock']);
+    assert.equal(getAdapter('mock').name, 'mock');
+    assert.equal(getAdapter('ALIYUN-DYPNS').name, 'aliyun-dypns');
+    assert.equal(getAdapter('nonexistent'), null);
 });
 
 test('Aliyun DYPNS helper normalizes China mobile numbers and maps response codes', () => {

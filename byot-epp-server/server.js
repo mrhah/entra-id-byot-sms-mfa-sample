@@ -2,6 +2,8 @@
 
 const http = require('node:http');
 const crypto = require('node:crypto');
+const { getAdapter, listAdapters } = require('./adapters');
+const { normalizeChinaMobile, buildAliyunAcs3Request, mapAliyunResponse } = require('./adapters/aliyun-dypns');
 
 const MAX_BODY_BYTES = 64 * 1024;
 const ALLOWED_CALLER_APP_ID = '25ec60fa-f18d-41a4-b398-50044c90ce13';
@@ -184,126 +186,9 @@ function normalizeMode(val) {
     return null;
 }
 
-function percentEncode(value) {
-    return encodeURIComponent(String(value))
-        .replace(/!/g, '%21')
-        .replace(/'/g, '%27')
-        .replace(/\(/g, '%28')
-        .replace(/\)/g, '%29')
-        .replace(/\*/g, '%2A');
-}
-
-function extractOtp(context) {
-    if (typeof context.otp === 'string' && context.otp.trim()) {
-        return context.otp.trim();
-    }
-    const match = String(context.message || '').match(/\b(\d{4,8})\b/);
-    return match ? match[1] : null;
-}
-
-function normalizeChinaMobile(phoneNumber) {
-    const cleaned = String(phoneNumber || '').replace(/[\s-]/g, '');
-    if (cleaned.startsWith('+86')) {
-        const local = cleaned.slice(3);
-        return /^1\d{10}$/.test(local) ? { countryCode: '86', phoneNumber: local } : null;
-    }
-    if (cleaned.startsWith('86') && cleaned.length === 13 && /^1\d{10}$/.test(cleaned.slice(2))) {
-        return { countryCode: '86', phoneNumber: cleaned.slice(2) };
-    }
-    if (/^1\d{10}$/.test(cleaned)) {
-        return { countryCode: '86', phoneNumber: cleaned };
-    }
-    return null;
-}
-
-function buildAliyunAcs3Request({
-    endpoint = 'https://dypnsapi.aliyuncs.com',
-    action = 'SendSmsVerifyCode',
-    version = '2017-05-25',
-    accessKeyId,
-    accessKeySecret,
-    queryParams,
-    now = new Date(),
-    nonce = crypto.randomUUID(),
-}) {
-    const parsedUrl = new URL(endpoint);
-    const host = parsedUrl.host;
-    const canonicalUri = parsedUrl.pathname || '/';
-    const isoDate = now.toISOString().replace(/\.\d{3}Z$/, 'Z');
-    const hashedPayload = crypto.createHash('sha256').update('').digest('hex');
-
-    const sortedKeys = Object.keys(queryParams).sort();
-    const canonicalQuery = sortedKeys
-        .map((k) => `${percentEncode(k)}=${percentEncode(queryParams[k])}`)
-        .join('&');
-
-    const signedHeaderMap = {
-        host,
-        'x-acs-action': action,
-        'x-acs-content-sha256': hashedPayload,
-        'x-acs-date': isoDate,
-        'x-acs-signature-nonce': nonce,
-        'x-acs-version': version,
-    };
-    const signedHeaderNames = Object.keys(signedHeaderMap).sort();
-    const canonicalHeaders = signedHeaderNames
-        .map((k) => `${k}:${signedHeaderMap[k]}\n`)
-        .join('');
-    const signedHeaders = signedHeaderNames.join(';');
-
-    const canonicalRequest = [
-        'POST',
-        canonicalUri,
-        canonicalQuery,
-        canonicalHeaders,
-        signedHeaders,
-        hashedPayload,
-    ].join('\n');
-
-    const hashedCanonicalRequest = crypto.createHash('sha256').update(canonicalRequest, 'utf8').digest('hex');
-    const stringToSign = `ACS3-HMAC-SHA256\n${hashedCanonicalRequest}`;
-    const signature = crypto
-        .createHmac('sha256', accessKeySecret)
-        .update(stringToSign, 'utf8')
-        .digest('hex');
-
-    const authorization = `ACS3-HMAC-SHA256 Credential=${accessKeyId},SignedHeaders=${signedHeaders},Signature=${signature}`;
-    const url = `${parsedUrl.origin}${canonicalUri}?${canonicalQuery}`;
-
-    return {
-        url,
-        method: 'POST',
-        headers: {
-            Accept: 'application/json',
-            'x-acs-action': action,
-            'x-acs-version': version,
-            'x-acs-date': isoDate,
-            'x-acs-signature-nonce': nonce,
-            'x-acs-content-sha256': hashedPayload,
-            Authorization: authorization,
-        },
-    };
-}
-
-function mapAliyunResponse(httpStatus, json) {
-    const code = typeof json?.Code === 'string' ? json.Code.toUpperCase() : 'UNKNOWN';
-    if (httpStatus >= 200 && httpStatus < 300 && code === 'OK') {
-        return { ok: true, httpStatus: 200, providerStatus: code };
-    }
-    if (code === 'FREQUENCY_FAIL' || code === 'BUSINESS_LIMIT_CONTROL' || httpStatus === 429) {
-        return { ok: false, httpStatus: 429, error: 'provider_delivery_failed', providerStatus: code };
-    }
-    if (code === 'MOBILE_NUMBER_ILLEGAL' || code === 'INVALID_PARAMETERS') {
-        return { ok: false, httpStatus: 400, error: 'provider_delivery_failed', providerStatus: code };
-    }
-    if (httpStatus >= 400 && httpStatus < 500) {
-        return { ok: false, httpStatus: 400, error: 'provider_delivery_failed', providerStatus: code };
-    }
-    return { ok: false, httpStatus: 502, error: 'provider_delivery_failed', providerStatus: code };
-}
-
 function createByotServer({
     provider = 'mock',
+    adapter = null,
     tenantId,
     appId,
     identifierUri = null,
@@ -316,7 +201,8 @@ function createByotServer({
     skipAuth = false,
 }) {
     const validateBearer = createJwksValidator({ tenantId, appId, identifierUri, skipAuth });
-    const activeProvider = String(provider || 'mock').trim().toLowerCase();
+    const resolvedAdapter = adapter || getAdapter(provider);
+    const providerConfig = { smsEndpoint, voiceEndpoint, mockApiKey, aliyun };
 
     return http.createServer(async (req, res) => {
         const url = new URL(req.url || '/', 'http://localhost');
@@ -324,7 +210,11 @@ function createByotServer({
         const requestId = crypto.randomUUID();
 
         if (method === 'GET' && url.pathname === '/health') {
-            return sendJson(res, 200, { status: 'ok', service: 'byot-epp-sendotp' });
+            return sendJson(res, 200, {
+                status: 'ok',
+                service: 'byot-epp-sendotp',
+                provider: resolvedAdapter ? resolvedAdapter.name : null,
+            });
         }
 
         if (method !== 'POST' || url.pathname !== '/api/SendOtp') {
@@ -381,144 +271,50 @@ function createByotServer({
             });
         }
 
-        if (activeProvider === 'aliyun-dypns') {
-            if (channel !== 'sms') {
-                return sendJson(res, 400, { error: 'provider_delivery_failed', requestId, correlationId });
-            }
-            const parsedPhone = normalizeChinaMobile(context.phoneNumber);
-            const otp = extractOtp(context);
-            if (!parsedPhone || !otp) {
-                console.log(JSON.stringify({ event: 'aliyun_invalid_input', requestId, correlationId, hasPhone: Boolean(parsedPhone), hasOtp: Boolean(otp) }));
-                return sendJson(res, 400, { error: 'provider_delivery_failed', requestId, correlationId });
-            }
-            if (!aliyun?.accessKeyId || !aliyun?.accessKeySecret || !aliyun?.signName || !aliyun?.templateCode) {
-                console.log(JSON.stringify({ event: 'aliyun_misconfigured', requestId, correlationId }));
-                return sendJson(res, 502, { error: 'provider_delivery_failed', requestId, correlationId });
-            }
-            const templateParam = JSON.stringify({
-                code: otp,
-                min: String(aliyun.validMinutes || '5'),
-            });
-            const reqSpec = buildAliyunAcs3Request({
-                endpoint: aliyun.endpoint || 'https://dypnsapi.aliyuncs.com',
-                accessKeyId: aliyun.accessKeyId,
-                accessKeySecret: aliyun.accessKeySecret,
-                queryParams: {
-                    CountryCode: parsedPhone.countryCode,
-                    PhoneNumber: parsedPhone.phoneNumber,
-                    SignName: aliyun.signName,
-                    TemplateCode: aliyun.templateCode,
-                    TemplateParam: templateParam,
-                    AutoRetry: '1',
-                    OutId: correlationId.slice(0, 64),
-                },
-            });
-            try {
-                const providerRes = await fetch(reqSpec.url, {
-                    method: reqSpec.method,
-                    redirect: 'manual',
-                    signal: AbortSignal.timeout(timeoutMs),
-                    headers: reqSpec.headers,
-                });
-                let providerJson = {};
-                try {
-                    providerJson = await providerRes.json();
-                } catch {
-                    return sendJson(res, 502, { error: 'provider_delivery_failed', requestId, correlationId });
-                }
-                const mapped = mapAliyunResponse(providerRes.status, providerJson);
-                console.log(JSON.stringify({
-                    event: 'provider_response',
-                    provider: 'aliyun-dypns',
-                    requestId,
-                    correlationId,
-                    channel,
-                    providerHttpStatus: providerRes.status,
-                    providerStatus: mapped.providerStatus,
-                }));
-                if (mapped.ok) {
-                    return sendJson(res, 200, {
-                        nonce: context.nonce,
-                        correlationId,
-                        providerStatus: 'accepted',
-                    });
-                }
-                return sendJson(res, mapped.httpStatus, { error: mapped.error, requestId, correlationId });
-            } catch (err) {
-                const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
-                console.log(JSON.stringify({ event: 'provider_error', provider: 'aliyun-dypns', requestId, correlationId, isTimeout }));
-                return sendJson(res, isTimeout ? 504 : 502, { error: 'provider_delivery_failed', requestId, correlationId });
-            }
+        if (!resolvedAdapter) {
+            console.log(JSON.stringify({ event: 'unknown_provider', requestId, correlationId, provider }));
+            return sendJson(res, 400, { error: 'provider_delivery_failed', requestId, correlationId });
         }
 
-        const endpoint = channel === 'voice' ? voiceEndpoint : smsEndpoint;
-        try {
-            const providerRes = await fetch(endpoint, {
-                method: 'POST',
-                redirect: 'manual',
-                signal: AbortSignal.timeout(timeoutMs),
-                headers: {
-                    'Content-Type': 'application/json',
-                    Accept: 'application/json',
-                    'X-API-Key': mockApiKey,
-                },
-                body: JSON.stringify({
-                    to: context.phoneNumber,
-                    text: context.message,
-                    otp: typeof context.otp === 'string' ? context.otp : null,
-                    locale: typeof context.locale === 'string' ? context.locale : null,
-                    channel,
-                    correlationId,
-                }),
-            });
+        const result = await resolvedAdapter.send({
+            channel,
+            context,
+            correlationId,
+            timeoutMs,
+            config: providerConfig,
+        });
 
-            let providerJson = {};
-            try {
-                providerJson = await providerRes.json();
-            } catch {
-                return sendJson(res, 502, { error: 'provider_delivery_failed', requestId, correlationId });
-            }
+        console.log(JSON.stringify({
+            event: 'provider_response',
+            provider: resolvedAdapter.name,
+            requestId,
+            correlationId,
+            channel,
+            providerHttpStatus: result.providerHttpStatus ?? null,
+            providerStatus: result.providerStatus ?? 'UNKNOWN',
+        }));
 
-            const status = typeof providerJson?.status === 'string' ? providerJson.status.toUpperCase() : 'UNKNOWN';
-            console.log(JSON.stringify({
-                event: 'provider_response',
-                requestId,
+        if (result.ok) {
+            return sendJson(res, 200, {
+                nonce: context.nonce,
                 correlationId,
-                channel,
-                providerHttpStatus: providerRes.status,
-                providerStatus: status,
-            }));
-
-            if (providerRes.ok && status === 'ACCEPTED') {
-                return sendJson(res, 200, {
-                    nonce: context.nonce,
-                    correlationId,
-                    providerStatus: 'accepted',
-                });
-            }
-            if (status === 'BLOCKED') {
-                return sendJson(res, 422, { error: 'provider_blocked', requestId, correlationId });
-            }
-            if (providerRes.status === 429) {
-                return sendJson(res, 429, { error: 'provider_delivery_failed', requestId, correlationId });
-            }
-            if (providerRes.status >= 400 && providerRes.status < 500) {
-                return sendJson(res, 400, { error: 'provider_delivery_failed', requestId, correlationId });
-            }
-            return sendJson(res, 502, { error: 'provider_delivery_failed', requestId, correlationId });
-        } catch (err) {
-            const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
-            console.log(JSON.stringify({ event: 'provider_error', requestId, correlationId, isTimeout }));
-            return sendJson(res, isTimeout ? 504 : 502, { error: 'provider_delivery_failed', requestId, correlationId });
+                providerStatus: 'accepted',
+            });
         }
+        return sendJson(res, result.httpStatus || 502, {
+            error: result.error || 'provider_delivery_failed',
+            requestId,
+            correlationId,
+        });
     });
 }
 
 if (require.main === module) {
     const port = Number(process.env.PORT || 8080);
+    const provider = process.env.EPP_PROVIDER || 'mock';
     const privateKeyPem = Buffer.from(process.env.EPP_PRIVATE_KEY_B64 || '', 'base64').toString('utf8');
     const server = createByotServer({
-        provider: process.env.EPP_PROVIDER || 'mock',
+        provider,
         tenantId: process.env.EPP_TENANT_ID,
         appId: process.env.EPP_APP_ID,
         identifierUri: process.env.EPP_IDENTIFIER_URI || null,
@@ -537,13 +333,15 @@ if (require.main === module) {
         timeoutMs: Number(process.env.EPP_TIMEOUT_MS || 2000),
     });
     server.listen(port, () => {
-        console.log(`BYOT SendOtp endpoint listening on port ${port} (provider=${process.env.EPP_PROVIDER || 'mock'})`);
+        console.log(`BYOT SendOtp endpoint listening on port ${port} (provider=${provider}, available=${listAdapters().join(',')})`);
     });
 }
 
 module.exports = {
     createByotServer,
     decryptCompactJwe,
+    getAdapter,
+    listAdapters,
     normalizeChinaMobile,
     buildAliyunAcs3Request,
     mapAliyunResponse,

@@ -52,8 +52,12 @@ entra-byot-sms-mock/
 │   └── test/server.test.js            # Mock API 单元测试
 ├── byot-epp-server/
 │   ├── package.json
-│   ├── server.js                      # BYOT POST /api/SendOtp 端点服务
-│   └── test/server.test.js            # 端到端 JWE 加解密与转发测试
+│   ├── server.js                      # BYOT POST /api/SendOtp 核心层（JWT、JWE 与 Adapter 路由）
+│   ├── adapters/
+│   │   ├── index.js                   # 可插拔短信供应商 Adapter 注册表（EPP_PROVIDER）
+│   │   ├── mock.js                    # Mock 短信供应商 Adapter（默认）
+│   │   └── aliyun-dypns.js            # 阿里云号码认证服务（SendSmsVerifyCode）Adapter
+│   └── test/server.test.js            # 端到端 JWE 加解密与 Adapter 测试
 └── scripts/
     ├── Deploy-ContainerApps.ps1       # 一键部署 Mock API + BYOT 端点 + Entra 配置
     └── Setup-TestUser.ps1             # 创建独立测试用户与专用安全组
