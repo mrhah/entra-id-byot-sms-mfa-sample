@@ -20,6 +20,16 @@
 
 ---
 
+## 端到端效果演示（Demo）
+
+完整展示：**Entra ID 账号登录 → 选择 SMS MFA（走 BYOT 通道）→ Mock 短信控制台实时收到 OTP → 输入验证码完成登录**。
+
+[![Entra ID BYOT SMS MFA 端到端演示](./docs/assets/demo-preview.png)](./docs/assets/byot-sms-mfa-demo.webm)
+
+> 🎬 **[观看 / 下载完整演示视频（`byot-sms-mfa-demo.webm`，28 秒）](./docs/assets/byot-sms-mfa-demo.webm)** *（Tenant 域名与手机号已脱敏打码）*
+
+---
+
 ## 项目包含内容
 
 本项目提供一套完整、可端到端验证的 **Microsoft Entra ID BYOT（自带短信/语音供应商）** 实现，包含：

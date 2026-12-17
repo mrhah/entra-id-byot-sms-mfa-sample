@@ -20,6 +20,16 @@ If your organization still needs **SMS or voice MFA** due to compliance, regiona
 
 ---
 
+## Live End-to-End Demo
+
+See the full flow in action: **Entra ID Sign-in → Select SMS MFA (BYOT) → Receive OTP in Mock SMS Console → Verify & Sign in**.
+
+[![Entra ID BYOT SMS MFA End-to-End Demo](./docs/assets/demo-preview.png)](./docs/assets/byot-sms-mfa-demo.webm)
+
+> 🎬 **[Watch / Download Full Demo Video (`byot-sms-mfa-demo.webm`, 28s)](./docs/assets/byot-sms-mfa-demo.webm)** *(tenant domain and phone number redacted)*
+
+---
+
 ## What's Included
 
 A complete, end-to-end verified **Microsoft Entra ID BYOT (Bring Your Own Telephony)** implementation for SMS/Voice MFA testing, including:
