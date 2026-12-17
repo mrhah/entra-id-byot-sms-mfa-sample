@@ -157,7 +157,26 @@ pwsh .\scripts\Setup-TestUser.ps1
 
 ---
 
-## 5. 测试完毕后的清理
+## 5. 可选：切换到阿里云号码认证服务发送真实短信
+
+`byot-epp-server` 内置了零外部依赖的 **阿里云号码认证服务（`dypnsapi.aliyuncs.com` / `SendSmsVerifyCode`）** 适配器（原生 `ACS3-HMAC-SHA256` 签名），支持将 Entra 生成的原始 OTP（保留前导零）直接发送到中国大陆真实手机，无需申请企业短信签名资质。
+
+在 `ca-byotmock-epp` 上配置以下环境变量 / Container Apps Secrets 即可切换：
+
+| 变量名 | 说明 / 示例 |
+| --- | --- |
+| `EPP_PROVIDER` | `aliyun-dypns`（默认为 `mock`） |
+| `EPP_TIMEOUT_MS` | `2500` |
+| `ALIYUN_DYPNS_ENDPOINT` | `https://dypnsapi.aliyuncs.com` |
+| `ALIYUN_SIGN_NAME` | 阿里云号码认证控制台中的赠送签名名称 |
+| `ALIYUN_TEMPLATE_CODE` | 如 `100001`（包含 `${code}` 和 `${min}` 变量） |
+| `ALIYUN_VALID_MINUTES` | `5` |
+| `ALIYUN_ACCESS_KEY_ID` *(Secret)* | 具备 `AliyunDypnsFullAccess` 的 RAM 子账号 AccessKey ID |
+| `ALIYUN_ACCESS_KEY_SECRET` *(Secret)* | 对应 RAM 子账号 AccessKey Secret |
+
+---
+
+## 6. 测试完毕后的清理
 
 - **保留环境但省费用**：将两个容器缩容回 0：
   ```powershell

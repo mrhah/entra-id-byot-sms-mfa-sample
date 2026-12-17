@@ -157,7 +157,26 @@ Consent to `Policy.ReadWrite.AuthenticationMethod` and run `PATCH`:
 
 ---
 
-## 5. Cleanup
+## 5. Optional: Switch to Real SMS Delivery via Alibaba Cloud DYPNS
+
+`byot-epp-server` includes a built-in zero-dependency **Alibaba Cloud Phone Number Verification Service (`dypnsapi.aliyuncs.com` / `SendSmsVerifyCode`)** provider signed with `ACS3-HMAC-SHA256`, which forwards Entra's original OTP (preserving leading zeros) to real China mainland mobile numbers without requiring enterprise SMS signature approval.
+
+Set the following environment variables / Container Apps Secrets on `ca-byotmock-epp`:
+
+| Variable | Example / Source |
+| --- | --- |
+| `EPP_PROVIDER` | `aliyun-dypns` (default is `mock`) |
+| `EPP_TIMEOUT_MS` | `2500` |
+| `ALIYUN_DYPNS_ENDPOINT` | `https://dypnsapi.aliyuncs.com` |
+| `ALIYUN_SIGN_NAME` | Approved or complimentary signature name from DYPNS console |
+| `ALIYUN_TEMPLATE_CODE` | e.g., `100001` (template with `${code}` and `${min}`) |
+| `ALIYUN_VALID_MINUTES` | `5` |
+| `ALIYUN_ACCESS_KEY_ID` *(Secret)* | RAM user AccessKey ID with `AliyunDypnsFullAccess` |
+| `ALIYUN_ACCESS_KEY_SECRET` *(Secret)* | RAM user AccessKey Secret |
+
+---
+
+## 6. Cleanup
 
 - **Scale to zero when idle**:
   ```powershell
