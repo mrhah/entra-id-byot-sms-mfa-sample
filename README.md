@@ -22,11 +22,9 @@ If your organization still needs **SMS or voice MFA** due to compliance, regiona
 
 ## Live End-to-End Demo
 
-See the full flow in action: **Entra ID Sign-in → Select SMS MFA (BYOT) → Receive OTP in Mock SMS Console → Verify & Sign in**.
+See the full flow in action: **Entra ID Sign-in → Select SMS MFA (BYOT) → Receive OTP in Mock SMS Console → Verify & Sign in** *(tenant domain and phone number redacted)*:
 
-[![Entra ID BYOT SMS MFA End-to-End Demo](./docs/assets/demo-preview.png)](./docs/assets/byot-sms-mfa-demo.webm)
-
-> 🎬 **[Watch / Download Full Demo Video (`byot-sms-mfa-demo.webm`, 28s)](./docs/assets/byot-sms-mfa-demo.webm)** *(tenant domain and phone number redacted)*
+https://github.com/user-attachments/assets/3bb3b993-1393-4884-8d65-c2ae74e60535
 
 ---
 
